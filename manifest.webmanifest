@@ -1,0 +1,1 @@
+{ "name": "Our workouts", "short_name": "Workouts", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#15181a", "theme_color": "#15181a", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }

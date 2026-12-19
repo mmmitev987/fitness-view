@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Workouts">
+<meta name="theme-color" content="#eef0f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15181a" media="(prefers-color-scheme: dark)">
+<title>Our workouts</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Our workouts</h1><button id="refresh" class="quiet" hidden>Refresh</button></header>
+<p id="problem" class="problem" role="alert" hidden></p>
+<form id="unlock" class="panel" hidden>
+  <h2>Enter your key</h2>
+  <p class="meta">Paste the GitHub key that can read your log. It's saved only on this device.</p>
+  <label>Key <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+  <button class="primary">Open</button>
+  <p id="keyError" class="error" role="alert"></p>
+</form>
+<main id="main" hidden>
+  <div id="tabs" class="tabs"></div>
+  <div id="detail"></div>
+  <footer><span id="updated" class="meta"></span><button id="forget" class="quiet">Remove key from this device</button></footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
