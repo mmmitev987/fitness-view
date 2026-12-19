@@ -38,7 +38,6 @@ function figure(opacity) {
 
 const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 let key = store.get("fit-key"), log = store.get("fit-log"), who = store.get("fit-who"), day = localDate(), shown = "";
-const openDays = {};
 
 /* Loading: list the files, then fetch only those this device hasn't seen yet. */
 class KeyError extends Error {}
@@ -91,39 +90,61 @@ function statusLine(s) {
   if (!s.current) return `Streak ended. Last workout was ${daysBetween(s.last, day)} days ago`;
   return s.daysLeft === 0 ? "Last day to keep the streak" : "Not yet today. Streak is safe until tomorrow";
 }
-function calendar(workouts) {
-  const on = new Map();
-  for (const w of workouts) on.set(w.date, [...(on.get(w.date) || []), ...w.muscles]);
-  const now = new Date(day + "T12:00");
-  const start = new Date(now);
-  start.setDate(now.getDate() - ((now.getDay() + 6) % 7) - 28);
+let selected = null, back = 0; // the day being viewed (null = today), and 5-week steps into the past
+const viewed = () => selected ?? day;
+const kcal = (n) => n.toLocaleString("en") + " kcal";
+const longDate = (d) => new Date(d + "T12:00").toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" });
+function calendar(p) {
+  const on = new Map(), ate = new Map();
+  for (const w of p.workouts) on.set(w.date, [...(on.get(w.date) ?? []), ...w.muscles]);
+  for (const m of p.meals ?? []) ate.set(m.date, (ate.get(m.date) ?? 0) + m.calories);
+  const start = new Date(day + "T12:00");
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - 28 - back * 35);
   const grid = el("div", { className: "cal" }, ...["M", "T", "W", "T", "F", "S", "S"].map((d) => el("span", { className: "wd", textContent: d })));
+  const end = new Date(start); end.setDate(start.getDate() + 34);
   for (let i = 0; i < 35; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i);
-    const key = localDate(d), muscles = on.get(key);
-    grid.append(el("span", {
-      textContent: d.getDate(),
-      className: [muscles && "on", key === day && "now", key > day && "later"].filter(Boolean).join(" "),
-      title: muscles ? [...new Set(muscles)].map((m) => LABELS[m]).join(", ") : "",
-    }));
+    const date = localDate(d), muscles = on.get(date);
+    const b = el("button", {
+      type: "button", textContent: d.getDate(), disabled: date > day,
+      className: [muscles && "on", ate.has(date) && "ate", date === day && "now", date > day && "later"].filter(Boolean).join(" "),
+      onclick: () => { selected = date === day ? null : date; render(); },
+    });
+    b.setAttribute("aria-label", [longDate(date), muscles && "worked out", ate.has(date) && kcal(ate.get(date))].filter(Boolean).join(", "));
+    b.setAttribute("aria-pressed", date === viewed());
+    grid.append(b);
   }
-  return grid;
+  const short = (d) => d.toLocaleDateString("en", { day: "numeric", month: "short" });
+  const step = (text, label, by, disabled) => {
+    const b = el("button", { type: "button", textContent: text, disabled, onclick: () => { back += by; render(); } });
+    b.setAttribute("aria-label", label);
+    return b;
+  };
+  return el("div", {}, el("div", { className: "calnav" }, step("\u2039", "Earlier", 1, false),
+    el("span", { textContent: `${short(start)} \u2013 ${short(end)}` }), step("\u203a", "Later", -1, back === 0)), grid,
+    el("p", { className: "meta calkey", textContent: "Filled = worked out, dot = food logged" }));
+}
+function dayView(p) {
+  const date = viewed(), byAdded = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
+  const meals = (p.meals ?? []).filter((m) => m.date === date).sort(byAdded);
+  const workouts = p.workouts.filter((w) => w.date === date).sort(byAdded);
+  const none = (textContent) => el("p", { className: "meta", textContent });
+  const title = el("div", { className: "daytitle" }, el("h3", { textContent: date === day ? "Today" : longDate(date) }));
+  if (date !== day) title.append(el("button", { type: "button", textContent: "Back to today", onclick: () => { selected = null; back = 0; render(); } }));
+  const block = (name, value, content) => [el("div", { className: "total" }, el("span", { textContent: name }), el("b", { textContent: value })), content];
+  return el("div", { className: "day" }, title,
+    ...block("Workout", "", workouts.length ? el("ul", { className: "recent" }, ...workouts.map((w) => {
+      const li = el("li", {}, el("div", {}, el("div", { textContent: w.muscles.map((m) => LABELS[m] ?? m).join(", ") }),
+        el("div", { className: "meta", textContent: [w.minutes && `${w.minutes} min`, w.note].filter(Boolean).join(" \u00b7 ") })));
+      return li;
+    })) : none("No workout logged.")),
+    ...block("Food, estimated", meals.length ? kcal(meals.reduce((n, m) => n + m.calories, 0)) : "", meals.length ? el("ul", { className: "recent" }, ...meals.map((m) => {
+      const li = el("li", {}, el("div", { textContent: m.food }), el("span", { className: "kcal", textContent: kcal(m.calories) }));
+      return li;
+    })) : none("No food logged.")));
 }
 const byTime = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
 const row = (title, meta) => el("li", {}, el("div", { textContent: title }), el("div", { className: "meta", textContent: meta }));
-function foodLog(p) {
-  const byDay = new Map([[day, []]]);
-  for (const m of p.meals) if (m.date <= day && daysBetween(m.date, day) < 7) byDay.set(m.date, [...(byDay.get(m.date) ?? []), m]);
-  return el("div", {}, ...[...byDay].sort((a, b) => b[0].localeCompare(a[0])).map(([date, meals]) => {
-    const k = p.id + date, total = meals.reduce((n, m) => n + m.calories, 0);
-    const d = el("details", { open: openDays[k] ?? date === day }, el("summary", {}, el("span", { textContent: niceDate(date, day) }), el("b", { textContent: total.toLocaleString("en") + " kcal" })));
-    d.ontoggle = () => { openDays[k] = d.open; };
-    d.append(meals.length
-      ? el("ul", { className: "recent" }, ...meals.sort(byTime).map((m) => row(m.food, `${String(m.meal)[0].toUpperCase() + String(m.meal).slice(1)} · ${m.calories.toLocaleString("en")} kcal`)))
-      : el("p", { className: "meta", textContent: "No meals logged yet." }));
-    return d;
-  }));
-}
 function detail(p) {
   const last = {};
   for (const w of p.workouts) for (const m of w.muscles.includes("full") ? Object.keys(PARTS) : w.muscles)
@@ -137,8 +158,7 @@ function detail(p) {
   }
   const recent = [...p.workouts].sort((a, b) => b.date.localeCompare(a.date) || byTime(b, a)).slice(0, 10);
   return [el("h2", { textContent: p.name }),
-    el("h3", { textContent: "Food (estimated calories)" }), foodLog(p),
-    el("h3", { textContent: "Last 5 weeks" }), calendar(p.workouts),
+    calendar(p), dayView(p),
     el("h3", { textContent: "Days since each muscle was trained" }), map, legend,
     el("h3", { textContent: "Recent workouts" }),
     recent.length ? el("ul", { className: "recent" }, ...recent.map((w) => row(w.muscles.map((m) => LABELS[m] ?? m).join(", "), [niceDate(w.date, day), w.minutes && `${w.minutes} min`, w.note].filter(Boolean).join(" · "))))
@@ -148,7 +168,7 @@ function render() {
   $("#unlock").hidden = !!key; $("#main").hidden = !key || !log; $("#refresh").hidden = !key;
   if (!key || !log) return;
   $("#updated").textContent = "Updated " + new Date(log.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const now = JSON.stringify([log.files, who, day]);
+  const now = JSON.stringify([log.files, who, day, selected, back]);
   if (now === shown) return; // nothing new: keep the scroll position and open days
   shown = now;
   const all = people(), current = Math.max(0, all.findIndex((p) => p.id === who));
