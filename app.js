@@ -3,7 +3,7 @@
 import { streakInfo, localDate, daysBetween } from "./streak.js";
 
 const REPO = { owner: "mmmitev987", name: "Fitness-app" };
-const LABELS = { chest: "Chest", back: "Back", shoulders: "Shoulders", biceps: "Biceps", triceps: "Triceps", abs: "Abs", quads: "Quads", hamstrings: "Hamstrings", glutes: "Glutes", calves: "Calves", cardio: "Cardio", full: "Full body" };
+const LABELS = { chest: "Chest", back: "Back", shoulders: "Shoulders", biceps: "Biceps", triceps: "Triceps", forearms: "Forearms", abs: "Abs", quads: "Quads", hamstrings: "Hamstrings", glutes: "Glutes", calves: "Calves", cardio: "Cardio", full: "Full body" };
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
   const n = Object.assign(document.createElement(tag), props);
@@ -22,6 +22,7 @@ const PARTS = {
   chest: both(50, (s, cx) => `<path d="M${cx + s} 36h${s * 12}q4 8 1 16q-8 4 ${s * -13} 0z" CLS/>`),
   biceps: both(50, oval(24, 56, 4.5, 11, -8)),
   triceps: both(150, oval(24, 56, 4.5, 11, -8)),
+  forearms: both(50, oval(27, 80, 3.8, 11.5, -8)) + both(150, oval(27, 80, 3.8, 11.5, -8)),
   abs: `<rect x="42" y="57" width="16" height="32" rx="5" CLS/>`,
   back: both(150, (s, cx) => `<path d="M${cx + s} 33h${s * 13}l${s} 22l${s * -5} 24h${s * -9}z" CLS/>`),
   glutes: both(150, oval(8, 94, 8, 9)),
