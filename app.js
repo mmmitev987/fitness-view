@@ -93,6 +93,16 @@ function statusLine(s) {
 let selected = null, back = 0; // the day being viewed (null = today), and 5-week steps into the past
 const viewed = () => selected ?? day;
 const kcal = (n) => n.toLocaleString("en") + " kcal";
+const MACROS = [["protein", "Protein"], ["fat", "Fat"], ["carbs", "Carbs"]];
+const hasMacros = (m) => MACROS.every(([k]) => Number.isFinite(m[k]));
+function macroTotals(meals) {
+  const known = meals.filter(hasMacros), missing = meals.length - known.length;
+  if (!known.length) return [];
+  const out = [el("dl", { className: "macros" }, ...MACROS.map(([k, label]) =>
+    el("div", {}, el("dt", { textContent: label }), el("dd", { textContent: `${Math.round(known.reduce((n, m) => n + m[k], 0))} g` }))))];
+  if (missing) out.push(el("p", { className: "meta", textContent: `Protein, fat and carbs don't include ${missing} item${missing === 1 ? "" : "s"} logged without them.` }));
+  return out;
+}
 const longDate = (d) => new Date(d + "T12:00").toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" });
 function calendar(p) {
   const on = new Map(), ate = new Map();
@@ -138,10 +148,10 @@ function dayView(p) {
         el("div", { className: "meta", textContent: [w.minutes && `${w.minutes} min`, w.note].filter(Boolean).join(" \u00b7 ") })));
       return li;
     })) : none("No workout logged.")),
-    ...block("Food, estimated", meals.length ? kcal(meals.reduce((n, m) => n + m.calories, 0)) : "", meals.length ? el("ul", { className: "recent" }, ...meals.map((m) => {
-      const li = el("li", {}, el("div", { textContent: m.food }), el("span", { className: "kcal", textContent: kcal(m.calories) }));
+    ...block("Food, estimated", meals.length ? kcal(meals.reduce((n, m) => n + m.calories, 0)) : "", meals.length ? el("div", {}, ...macroTotals(meals), el("ul", { className: "recent" }, ...meals.map((m) => {
+      const li = el("li", {}, el("div", {}, el("div", { textContent: m.food }), hasMacros(m) ? el("div", { className: "meta", textContent: MACROS.map(([k, label]) => `${label} ${Math.round(m[k])} g`).join(" \u00b7 ") }) : ""), el("span", { className: "kcal", textContent: kcal(m.calories) }));
       return li;
-    })) : none("No food logged.")));
+    }))) : none("No food logged.")));
 }
 const byTime = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
 const row = (title, meta) => el("li", {}, el("div", { textContent: title }), el("div", { className: "meta", textContent: meta }));

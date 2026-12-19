@@ -52,3 +52,7 @@ footer .quiet { text-align: right; font-size: 14px; }
 .kcal { color: var(--soft); font-variant-numeric: tabular-nums; }
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .cal button { width: 100%; }
+.macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 12px; }
+.macros div { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+.macros dt { font-size: 13px; color: var(--soft); }
+.macros dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
