@@ -2,6 +2,7 @@
 // repository with a key that each person saves on their own device.
 import { streakInfo, localDate, daysBetween } from "./streak.js";
 import { goalFor, progress, describe } from "./goals.js";
+import { exerciseHistory, changeText, setsText } from "./exercises.js";
 
 const REPO = { owner: "mmmitev987", name: "Fitness-app" };
 const LABELS = { chest: "Chest", back: "Back", shoulders: "Shoulders", biceps: "Biceps", triceps: "Triceps", forearms: "Forearms", abs: "Abs", quads: "Quads", hamstrings: "Hamstrings", glutes: "Glutes", calves: "Calves", cardio: "Cardio", full: "Full body" };
@@ -144,6 +145,51 @@ const goalDot = (g) => el("i", { className: g.hit ? "dot hit" : "dot" });
 const goalRows = (goals, isToday) => goals.length ? [el("div", { className: "goals" }, ...goals.map((g) => el("div", {}, goalDot(g),
   el("span", { textContent: `${g.label}: ${describe(g, isToday)}` }),
   el("span", { className: "meta", textContent: g.range }))))] : [];
+/* Progress per exercise: one line over time, with every session's sets listed below it. */
+const chosen = {}; // the exercise being viewed, per person
+const shortDate = (d) => new Date(d + "T12:00").toLocaleDateString("en", { day: "numeric", month: "short" });
+function chart(x) {
+  const pts = x.points, W = 340, H = 160, L = 34, R = 14, T = 14, B = 24;
+  const values = pts.map((p) => p.value), lo = Math.min(...values), hi = Math.max(...values);
+  const raw = Math.max(hi - lo, hi * 0.1, 1) / 2, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((n) => n * mag).find((n) => n >= raw);
+  const y0 = Math.max(0, Math.floor(lo / step) * step), y1 = Math.max(Math.ceil(hi / step) * step, y0 + step);
+  const span = daysBetween(pts[0].date, pts.at(-1).date);
+  const px = (p) => L + 6 + (daysBetween(pts[0].date, p.date) / span) * (W - L - R - 6), py = (v) => T + ((y1 - v) / (y1 - y0)) * (H - T - B);
+  const ticks = []; for (let v = y0; v <= y1 + step / 1e6; v += step) ticks.push(Math.round(v * 100) / 100);
+  const box = el("div", { className: "chart" }), read = el("p", { className: "meta readout" });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${x.label} over time. Every value is in the list below.">
+    ${ticks.map((v) => `<line class="gridline" x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}"/><text x="${L - 6}" y="${py(v) + 4}" text-anchor="end">${v}</text>`).join("")}
+    <text x="${L + 6}" y="${H - 6}">${shortDate(pts[0].date)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${shortDate(pts.at(-1).date)}</text>
+    <line class="cross" y1="${T}" y2="${H - B}"/><polyline points="${pts.map((p) => `${px(p)},${py(p.value)}`).join(" ")}"/>
+    ${pts.map((p) => `<circle cx="${px(p)}" cy="${py(p.value)}" r="4.5"/>`).join("")}</svg>`;
+  const show = (i) => {
+    const p = pts[i], cross = box.querySelector(".cross");
+    cross.setAttribute("x1", px(p)); cross.setAttribute("x2", px(p));
+    box.querySelectorAll("circle").forEach((c, n) => c.setAttribute("r", n === i ? 6 : 4.5));
+    read.textContent = `${shortDate(p.date)}: ${p.value} ${x.unit}`;
+  };
+  const svg = box.firstElementChild;
+  svg.onpointermove = svg.onpointerdown = (e) => {
+    const r = svg.getBoundingClientRect(), at = ((e.clientX - r.left) / r.width) * W;
+    show(pts.reduce((best, p, i) => Math.abs(px(p) - at) < Math.abs(px(pts[best]) - at) ? i : best, 0));
+  };
+  show(pts.length - 1);
+  return el("div", {}, read, box);
+}
+function exerciseView(p) {
+  const all = exerciseHistory(p.workouts);
+  if (!all.length) return el("p", { className: "meta", textContent: "No exercises logged yet. Tell Claude what you did, such as \u201cbicep curls: 12 kg \u00d7 10, 14 kg \u00d7 8\u201d." });
+  const x = all.find((e) => e.key === chosen[p.id]) ?? all[0];
+  const select = el("select", { onchange: () => { chosen[p.id] = select.value; render(); } }, ...all.map((e) => el("option", { value: e.key, textContent: e.name, selected: e === x })));
+  select.setAttribute("aria-label", "Exercise");
+  return el("div", { className: "exercise" }, select, el("p", { className: "change", textContent: changeText(x) }),
+    x.points.length > 1 ? chart(x) : el("p", { className: "meta", textContent: x.points.length ? "The chart appears after you log this on a second day." : "" }),
+    x.unit === "kg" && x.label === "Estimated max" ? el("p", { className: "meta", textContent: "The most you could probably lift once, worked out from your weight and reps." }) : "",
+    el("ul", { className: "recent" }, ...x.sessions.slice(-8).reverse().map((s) => el("li", {},
+      el("div", {}, el("div", { textContent: setsText(s.sets) }), el("div", { className: "meta", textContent: niceDate(s.date, day) })),
+      el("span", { className: "kcal", textContent: s.value === null ? "" : `${s.value} ${x.unit}` })))));
+}
 function dayView(p) {
   const date = viewed(), byAdded = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
   const meals = (p.meals ?? []).filter((m) => m.date === date).sort(byAdded);
@@ -155,7 +201,8 @@ function dayView(p) {
   return el("div", { className: "day" }, title,
     ...block("Workout", "", workouts.length ? el("ul", { className: "recent" }, ...workouts.map((w) => {
       const li = el("li", {}, el("div", {}, el("div", { textContent: w.muscles.map((m) => LABELS[m] ?? m).join(", ") }),
-        el("div", { className: "meta", textContent: [w.minutes && `${w.minutes} min`, w.note].filter(Boolean).join(" \u00b7 ") })));
+        el("div", { className: "meta", textContent: [w.minutes && `${w.minutes} min`, w.note].filter(Boolean).join(" \u00b7 ") }),
+        ...(w.exercises ?? []).map((e) => el("div", { className: "sets" }, el("b", { textContent: e.name }), ` ${setsText(e.sets)}`))));
       return li;
     })) : none("No workout logged.")),
     ...block("Food, estimated", meals.length ? kcal(meals.reduce((n, m) => n + m.calories, 0)) : "", meals.length ? el("div", {}, ...goalRows(progress(goalFor(p.goals, date), meals), date === day), ...macroTotals(meals), el("ul", { className: "recent" }, ...meals.map((m) => {
@@ -179,6 +226,7 @@ function detail(p) {
   const recent = [...p.workouts].sort((a, b) => b.date.localeCompare(a.date) || byTime(b, a)).slice(0, 10);
   return [el("h2", { textContent: p.name }),
     calendar(p), dayView(p),
+    el("h3", { textContent: "Exercise progress" }), exerciseView(p),
     el("h3", { textContent: "Days since each muscle was trained" }), map, legend,
     el("h3", { textContent: "Recent workouts" }),
     recent.length ? el("ul", { className: "recent" }, ...recent.map((w) => row(w.muscles.map((m) => LABELS[m] ?? m).join(", "), [niceDate(w.date, day), w.minutes && `${w.minutes} min`, w.note].filter(Boolean).join(" · "))))
@@ -188,7 +236,7 @@ function render() {
   $("#unlock").hidden = !!key; $("#main").hidden = !key || !log; $("#refresh").hidden = !key;
   if (!key || !log) return;
   $("#updated").textContent = "Updated " + new Date(log.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const now = JSON.stringify([log.files, who, day, selected, back]);
+  const now = JSON.stringify([log.files, who, day, selected, back, chosen]);
   if (now === shown) return; // nothing new: keep the scroll position and open days
   shown = now;
   const all = people(), current = Math.max(0, all.findIndex((p) => p.id === who));
