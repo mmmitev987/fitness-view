@@ -1,6 +1,7 @@
 // Read-only view. This file holds no personal data: the log is read from a private
 // repository with a key that each person saves on their own device.
 import { streakInfo, localDate, daysBetween } from "./streak.js";
+import { goalFor, progress, describe } from "./goals.js";
 
 const REPO = { owner: "mmmitev987", name: "Fitness-app" };
 const LABELS = { chest: "Chest", back: "Back", shoulders: "Shoulders", biceps: "Biceps", triceps: "Triceps", forearms: "Forearms", abs: "Abs", quads: "Quads", hamstrings: "Hamstrings", glutes: "Glutes", calves: "Calves", cardio: "Cardio", full: "Full body" };
@@ -59,6 +60,7 @@ async function fetchLog(token) {
   const { tree } = await github(`repos/${REPO.owner}/${REPO.name}/git/trees/main?recursive=1`, token);
   const ids = new Set(), files = [];
   for (const f of tree) {
+    if (f.path === "data/goals.json") files.push({ kind: "goals", sha: f.sha });
     const m = f.path.match(/^data\/(food\/)?([^/]+)\/([^/]+)$/);
     if (!m || f.type !== "blob") continue;
     ids.add(m[2]);
@@ -76,7 +78,8 @@ async function fetchLog(token) {
 }
 const people = () => log.ids.map((id) => {
   const pick = (kind) => log.files.filter((f) => f.user === id && f.kind === kind).map((f) => log.blobs[f.sha]).filter((x) => x?.id && x.date);
-  return { id, name: id[0].toUpperCase() + id.slice(1), meals: pick("meals").filter((m) => Number.isFinite(m.calories)), workouts: pick("workouts").filter((w) => Array.isArray(w.muscles)) };
+  const goals = log.blobs[log.files.find((f) => f.kind === "goals")?.sha]?.[id] ?? [];
+  return { id, goals, name: id[0].toUpperCase() + id.slice(1), meals: pick("meals").filter((m) => Number.isFinite(m.calories)), workouts: pick("workouts").filter((w) => Array.isArray(w.muscles)) };
 });
 
 const niceDate = (d, today) => {
@@ -108,7 +111,7 @@ const longDate = (d) => new Date(d + "T12:00").toLocaleDateString("en", { weekda
 function calendar(p) {
   const on = new Map(), ate = new Map();
   for (const w of p.workouts) on.set(w.date, [...(on.get(w.date) ?? []), ...w.muscles]);
-  for (const m of p.meals ?? []) ate.set(m.date, (ate.get(m.date) ?? 0) + m.calories);
+  for (const m of p.meals ?? []) ate.set(m.date, [...(ate.get(m.date) ?? []), m]);
   const start = new Date(day + "T12:00");
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - 28 - back * 35);
   const grid = el("div", { className: "cal" }, ...["M", "T", "W", "T", "F", "S", "S"].map((d) => el("span", { className: "wd", textContent: d })));
@@ -116,12 +119,14 @@ function calendar(p) {
   for (let i = 0; i < 35; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i);
     const date = localDate(d), muscles = on.get(date);
+    const goals = progress(goalFor(p.goals, date), ate.get(date) ?? []);
     const b = el("button", {
       type: "button", textContent: d.getDate(), disabled: date > day,
-      className: [muscles && "on", ate.has(date) && "ate", date === day && "now", date > day && "later"].filter(Boolean).join(" "),
+      className: [muscles && "on", date === day && "now", date > day && "later"].filter(Boolean).join(" "),
       onclick: () => { selected = date === day ? null : date; render(); },
     });
-    b.setAttribute("aria-label", [longDate(date), muscles && "worked out", ate.has(date) && kcal(ate.get(date))].filter(Boolean).join(", "));
+    b.setAttribute("aria-label", [longDate(date), muscles && "worked out", ate.has(date) && "food logged", ...goals.map((g) => `${g.label} ${g.hit ? "on target" : "not on target"}`)].filter(Boolean).join(", "));
+    if (goals.length) b.append(el("span", { className: "dots" }, ...goals.map(goalDot)));
     b.setAttribute("aria-pressed", date === viewed());
     grid.append(b);
   }
@@ -133,8 +138,12 @@ function calendar(p) {
   };
   return el("div", {}, el("div", { className: "calnav" }, step("\u2039", "Earlier", 1, false),
     el("span", { textContent: `${short(start)} \u2013 ${short(end)}` }), step("\u203a", "Later", -1, back === 0)), grid,
-    el("p", { className: "meta calkey", textContent: "Filled = worked out, dot = food logged" }));
+    el("p", { className: "meta calkey" }, "Bold and coloured: worked out. Dots: calories on the left, protein on the right. ", goalDot({ hit: true }), " on target ", goalDot({ hit: false }), " not on target"));
 }
+const goalDot = (g) => el("i", { className: g.hit ? "dot hit" : "dot" });
+const goalRows = (goals, isToday) => goals.length ? [el("div", { className: "goals" }, ...goals.map((g) => el("div", {}, goalDot(g),
+  el("span", { textContent: `${g.label}: ${describe(g, isToday)}` }),
+  el("span", { className: "meta", textContent: `Goal ${g.target.toLocaleString("en")} \u00b1 ${g.within} ${g.unit}` }))))] : [];
 function dayView(p) {
   const date = viewed(), byAdded = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
   const meals = (p.meals ?? []).filter((m) => m.date === date).sort(byAdded);
@@ -149,8 +158,8 @@ function dayView(p) {
         el("div", { className: "meta", textContent: [w.minutes && `${w.minutes} min`, w.note].filter(Boolean).join(" \u00b7 ") })));
       return li;
     })) : none("No workout logged.")),
-    ...block("Food, estimated", meals.length ? kcal(meals.reduce((n, m) => n + m.calories, 0)) : "", meals.length ? el("div", {}, ...macroTotals(meals), el("ul", { className: "recent" }, ...meals.map((m) => {
-      const li = el("li", {}, el("div", {}, el("div", { textContent: m.food }), hasMacros(m) ? el("div", { className: "meta", textContent: MACROS.map(([k, label]) => `${label} ${Math.round(m[k])} g`).join(" \u00b7 ") }) : ""), el("span", { className: "kcal", textContent: kcal(m.calories) }));
+    ...block("Food, estimated", meals.length ? kcal(meals.reduce((n, m) => n + m.calories, 0)) : "", meals.length ? el("div", {}, ...goalRows(progress(goalFor(p.goals, date), meals), date === day), ...macroTotals(meals), el("ul", { className: "recent" }, ...meals.map((m) => {
+      const li = el("li", {}, el("div", {}, el("div", { textContent: m.food }), hasMacros(m) ? el("div", { className: "meta", textContent: MACROS.map(([k, label]) => `${label} ${Math.round(m[k])}\u00a0g`).join(" \u00b7 ") }) : ""), el("span", { className: "kcal", textContent: kcal(m.calories) }));
       return li;
     }))) : none("No food logged.")));
 }
