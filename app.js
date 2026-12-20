@@ -143,7 +143,7 @@ function calendar(p) {
 const goalDot = (g) => el("i", { className: g.hit ? "dot hit" : "dot" });
 const goalRows = (goals, isToday) => goals.length ? [el("div", { className: "goals" }, ...goals.map((g) => el("div", {}, goalDot(g),
   el("span", { textContent: `${g.label}: ${describe(g, isToday)}` }),
-  el("span", { className: "meta", textContent: `Goal ${g.target.toLocaleString("en")} \u00b1 ${g.within} ${g.unit}` }))))] : [];
+  el("span", { className: "meta", textContent: g.range }))))] : [];
 function dayView(p) {
   const date = viewed(), byAdded = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
   const meals = (p.meals ?? []).filter((m) => m.date === date).sort(byAdded);
